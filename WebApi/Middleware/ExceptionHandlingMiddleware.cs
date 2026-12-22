@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using WebApi.Errors;
 
 namespace WebApi.Middleware;
 
@@ -22,6 +23,33 @@ public class ExceptionHandlingMiddleware
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             return;
+        }
+        catch (DomainException exception)
+        {
+            if (context.Response.HasStarted)
+            {
+                throw;
+            }
+
+            context.Response.Clear();
+            context.Response.StatusCode = exception.StatusCode;
+
+            var problemDetails = new ProblemDetails
+            {
+                Status = exception.StatusCode,
+                Title = exception.Message
+            };
+
+            if (exception.Reason is not null)
+            {
+                problemDetails.Extensions["reason"] = exception.Reason;
+            }
+
+            await problemDetailsService.WriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = context,
+                ProblemDetails = problemDetails
+            });
         }
         catch (Exception exception)
         {
