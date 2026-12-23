@@ -66,10 +66,7 @@ public class EnrollmentsController : BaseApiController
         [FromBody] ChangeEnrollmentSeatsRequest? request,
         CancellationToken ct)
     {
-        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enrollmentId))
-        {
-            throw DomainException.BadRequest("Invalid enrollment id.");
-        }
+        var enrollmentId = ParseEnrollmentId(id);
 
         if (request is null)
         {
@@ -93,5 +90,26 @@ public class EnrollmentsController : BaseApiController
             ct);
 
         return Ok(response);
+    }
+
+    [HttpPost("{id}/cancel")]
+    [ProducesResponseType(typeof(CancelEnrollmentResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Cancel(string id, CancellationToken ct)
+    {
+        var enrollmentId = ParseEnrollmentId(id);
+
+        var response = await _enrollmentService.CancelAsync(CurrentUserId, enrollmentId, ct);
+
+        return Ok(response);
+    }
+
+    private static long ParseEnrollmentId(string id)
+    {
+        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enrollmentId))
+        {
+            throw DomainException.BadRequest("Invalid enrollment id.");
+        }
+
+        return enrollmentId;
     }
 }

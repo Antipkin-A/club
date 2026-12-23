@@ -16,4 +16,9 @@ public interface IEnrollmentService
         long enrollmentId,
         int seats,
         CancellationToken ct = default);
+
+    Task<CancelEnrollmentResponse> CancelAsync(
+        long userId,
+        long enrollmentId,
+        CancellationToken ct = default);
 }

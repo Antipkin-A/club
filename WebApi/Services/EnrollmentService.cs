@@ -114,7 +114,8 @@ public class EnrollmentService : IEnrollmentService
             ClassId = classId,
             Seats = seats,
             Status = EnrollmentStatuses.Active,
-            CreatedAt = now
+            CreatedAt = now,
+            RefundedSeats = 0
         }, ct);
 
         pass.RemainingVisits -= seats;
@@ -161,9 +162,6 @@ public class EnrollmentService : IEnrollmentService
         var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(peek.ClassId, ct)
             ?? throw DomainException.NotFound("Class not found");
 
-        var pass = await _unitOfWork.Pass.GetByUserForUpdateAsync(userId, ct)
-            ?? throw new InvalidOperationException("Pass not found.");
-
         var enrollment = await _unitOfWork.Enrollment.GetForUpdateAsync(enrollmentId, ct);
 
         if (enrollment is null || enrollment.UserId != userId)
@@ -192,6 +190,7 @@ public class EnrollmentService : IEnrollmentService
         if (seats > enrollment.Seats)
         {
             var delta = seats - enrollment.Seats;
+            var pass = await GetPassForUpdateAsync(userId, ct);
 
             if (pass.ValidUntil < DateOnly.FromDateTime(now))
             {
@@ -214,25 +213,238 @@ public class EnrollmentService : IEnrollmentService
             pass.RemainingVisits -= delta;
 
             await _unitOfWork.SaveChangesAsync(ct);
+
+            var increasedRoom = await GetRoomAsync(scheduledClass.RoomId, ct);
+            var increasedResponse = BuildCard(enrollment, scheduledClass, increasedRoom, pass);
+
+            await transaction.CommitAsync(ct);
+
+            return increasedResponse;
         }
-        else if (seats < enrollment.Seats)
+
+        if (seats == enrollment.Seats)
         {
-            var delta = enrollment.Seats - seats;
+            var pass = await GetPassForUpdateAsync(userId, ct);
+            var room = await GetRoomAsync(scheduledClass.RoomId, ct);
+            var response = BuildCard(enrollment, scheduledClass, room, pass);
 
-            enrollment.Seats = seats;
-            pass.RemainingVisits += delta;
+            await transaction.CommitAsync(ct);
 
-            await _unitOfWork.SaveChangesAsync(ct);
+            return response;
         }
 
-        var room = await _unitOfWork.Room.GetByIdAsync(scheduledClass.RoomId, ct)
-            ?? throw new InvalidOperationException("Room not found.");
+        // решение: уменьшение мест тоже отдаёт освободившиеся места очереди, как и отмена.
+        var waitingEntries = await _unitOfWork.Waitlist.GetWaitingForUpdateAsync(enrollment.ClassId, ct);
+        var passes = await LockPassesAsync(new[] { enrollment.UserId }, waitingEntries, ct);
 
-        var response = BuildCard(enrollment, scheduledClass, room, pass);
+        if (!passes.TryGetValue(enrollment.UserId, out var ownPass))
+        {
+            throw new InvalidOperationException("Pass not found.");
+        }
+
+        var refund = enrollment.Seats - seats;
+
+        enrollment.Seats = seats;
+        ownPass.RemainingVisits += refund;
+
+        await _unitOfWork.SaveChangesAsync(ct);
+
+        await ConvertWaitlistAsync(scheduledClass, waitingEntries, passes, now, ct);
+
+        var decreasedRoom = await GetRoomAsync(scheduledClass.RoomId, ct);
+        var decreasedResponse = BuildCard(enrollment, scheduledClass, decreasedRoom, ownPass);
 
         await transaction.CommitAsync(ct);
 
-        return response;
+        return decreasedResponse;
+    }
+
+    public async Task<CancelEnrollmentResponse> CancelAsync(
+        long userId,
+        long enrollmentId,
+        CancellationToken ct = default)
+    {
+        await using var transaction = await _unitOfWork.DbContext.Database.BeginTransactionAsync(ct);
+
+        var peek = await _unitOfWork.Enrollment.GetAsNoTrackingAsync(enrollmentId, ct);
+
+        if (peek is null || peek.UserId != userId)
+        {
+            throw DomainException.NotFound("Enrollment not found");
+        }
+
+        var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(peek.ClassId, ct)
+            ?? throw DomainException.NotFound("Class not found");
+
+        var enrollment = await _unitOfWork.Enrollment.GetForUpdateAsync(enrollmentId, ct);
+
+        if (enrollment is null || enrollment.UserId != userId)
+        {
+            throw DomainException.NotFound("Enrollment not found");
+        }
+
+        if (enrollment.Status == EnrollmentStatuses.Cancelled)
+        {
+            await transaction.CommitAsync(ct);
+
+            return new CancelEnrollmentResponse
+            {
+                Id = enrollment.Id,
+                Status = enrollment.Status,
+                RefundedVisits = enrollment.RefundedSeats
+            };
+        }
+
+        var now = UtcTime.Now(_timeProvider);
+
+        if (!scheduledClass.IsCancelled && now >= scheduledClass.StartsAt)
+        {
+            throw DomainException.Conflict("class-started");
+        }
+
+        var waitingEntries = scheduledClass.IsCancelled
+            ? new List<WaitlistEntry>()
+            : await _unitOfWork.Waitlist.GetWaitingForUpdateAsync(enrollment.ClassId, ct);
+
+        var passes = await LockPassesAsync(new[] { enrollment.UserId }, waitingEntries, ct);
+
+        if (!passes.TryGetValue(enrollment.UserId, out var pass))
+        {
+            throw new InvalidOperationException("Pass not found.");
+        }
+
+        var refund = scheduledClass.IsCancelled
+            ? enrollment.Seats
+            : scheduledClass.StartsAt - now >= TimeSpan.FromHours(2)
+                ? enrollment.Seats
+                : 0;
+
+        enrollment.Status = EnrollmentStatuses.Cancelled;
+        enrollment.CancelledAt = now;
+        enrollment.RefundedSeats = refund;
+        pass.RemainingVisits += refund;
+
+        await _unitOfWork.SaveChangesAsync(ct);
+
+        if (!scheduledClass.IsCancelled)
+        {
+            await ConvertWaitlistAsync(scheduledClass, waitingEntries, passes, now, ct);
+        }
+
+        await transaction.CommitAsync(ct);
+
+        return new CancelEnrollmentResponse
+        {
+            Id = enrollment.Id,
+            Status = enrollment.Status,
+            RefundedVisits = refund
+        };
+    }
+
+    private async Task<Pass> GetPassForUpdateAsync(long userId, CancellationToken ct)
+    {
+        return await _unitOfWork.Pass.GetByUserForUpdateAsync(userId, ct)
+            ?? throw new InvalidOperationException("Pass not found.");
+    }
+
+    private async Task<Room> GetRoomAsync(long roomId, CancellationToken ct)
+    {
+        return await _unitOfWork.Room.GetByIdAsync(roomId, ct)
+            ?? throw new InvalidOperationException("Room not found.");
+    }
+
+    private async Task<Dictionary<long, Pass>> LockPassesAsync(
+        IEnumerable<long> userIds,
+        IEnumerable<WaitlistEntry> waitingEntries,
+        CancellationToken ct)
+    {
+        var ids = userIds
+            .Concat(waitingEntries.Select(x => x.UserId))
+            .Distinct()
+            .OrderBy(x => x)
+            .ToList();
+
+        var passes = new Dictionary<long, Pass>();
+
+        foreach (var id in ids)
+        {
+            var pass = await _unitOfWork.Pass.GetByUserForUpdateAsync(id, ct);
+
+            if (pass is not null)
+            {
+                passes[id] = pass;
+            }
+        }
+
+        return passes;
+    }
+
+    private async Task ConvertWaitlistAsync(
+        Class scheduledClass,
+        List<WaitlistEntry> waitingEntries,
+        Dictionary<long, Pass> passes,
+        DateTime now,
+        CancellationToken ct)
+    {
+        if (waitingEntries.Count == 0)
+        {
+            return;
+        }
+
+        if (scheduledClass.IsCancelled || now >= scheduledClass.StartsAt)
+        {
+            return;
+        }
+
+        var activeSeats = await _unitOfWork.Enrollment.GetActiveSeatsAsync(scheduledClass.Id, ct);
+        var freeSeats = scheduledClass.Capacity - activeSeats;
+
+        if (freeSeats <= 0)
+        {
+            return;
+        }
+
+        var today = DateOnly.FromDateTime(now);
+        var changed = false;
+
+        // решение: неподходящих ожидающих пропускаем, чтобы просроченный абонемент или нехватка мест не блокировали очередь.
+        foreach (var entry in waitingEntries.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id))
+        {
+            if (entry.Status != WaitlistStatuses.Waiting || entry.Seats <= 0 || entry.Seats > freeSeats)
+            {
+                continue;
+            }
+
+            if (!passes.TryGetValue(entry.UserId, out var pass))
+            {
+                continue;
+            }
+
+            if (pass.ValidUntil < today || pass.RemainingVisits < entry.Seats)
+            {
+                continue;
+            }
+
+            await _unitOfWork.Enrollment.CreateAsync(new Enrollment
+            {
+                UserId = entry.UserId,
+                ClassId = scheduledClass.Id,
+                Seats = entry.Seats,
+                Status = EnrollmentStatuses.Active,
+                CreatedAt = now,
+                RefundedSeats = 0
+            }, ct);
+
+            pass.RemainingVisits -= entry.Seats;
+            entry.Status = WaitlistStatuses.Converted;
+            freeSeats -= entry.Seats;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
     }
 
     private static EnrollmentCardResponse BuildCard(
