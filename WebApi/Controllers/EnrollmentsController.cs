@@ -34,31 +34,21 @@ public class EnrollmentsController : BaseApiController
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(idempotencyKey))
-        {
-            throw DomainException.BadRequest("Idempotency-Key header is required.");
-        }
-
         if (request is null)
         {
             throw DomainException.BadRequest("Request body is required.");
         }
 
-        if (request.ClassId is null)
-        {
-            throw DomainException.BadRequest("classId is required.");
-        }
-
-        if (request.Seats is null || request.Seats < 1)
-        {
-            throw DomainException.BadRequest("seats must be at least 1.");
-        }
+        var (classId, seats) = ValidateIdempotentClassRequest(
+            idempotencyKey,
+            request.ClassId,
+            request.Seats);
 
         var response = await _enrollmentService.CreateAsync(
             CurrentUserId,
-            request.ClassId.Value,
-            request.Seats.Value,
-            idempotencyKey,
+            classId,
+            seats,
+            idempotencyKey!,
             ct);
 
         return StatusCode(StatusCodes.Status201Created, response);
@@ -72,26 +62,12 @@ public class EnrollmentsController : BaseApiController
         CancellationToken ct)
     {
         var enrollmentId = ParseEnrollmentId(id);
-
-        if (request is null)
-        {
-            throw DomainException.BadRequest("Request body is required.");
-        }
-
-        if (request.Seats is null)
-        {
-            throw DomainException.BadRequest("seats is required.");
-        }
-
-        if (request.Seats < 1)
-        {
-            throw DomainException.BadRequest("seats must be at least 1.");
-        }
+        var seats = ValidateSeatsRequest(request);
 
         var response = await _enrollmentService.ChangeSeatsAsync(
             CurrentUserId,
             enrollmentId,
-            request.Seats.Value,
+            seats,
             ct);
 
         return Ok(response);
@@ -115,31 +91,21 @@ public class EnrollmentsController : BaseApiController
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(idempotencyKey))
-        {
-            throw DomainException.BadRequest("Idempotency-Key header is required.");
-        }
-
         if (request is null)
         {
             throw DomainException.BadRequest("Request body is required.");
         }
 
-        if (request.ClassId is null)
-        {
-            throw DomainException.BadRequest("classId is required.");
-        }
-
-        if (request.Seats is null || request.Seats < 1)
-        {
-            throw DomainException.BadRequest("seats must be at least 1.");
-        }
+        var (classId, seats) = ValidateIdempotentClassRequest(
+            idempotencyKey,
+            request.ClassId,
+            request.Seats);
 
         var response = await _waitlistService.JoinAsync(
             CurrentUserId,
-            request.ClassId.Value,
-            request.Seats.Value,
-            idempotencyKey,
+            classId,
+            seats,
+            idempotencyKey!,
             ct);
 
         return StatusCode(StatusCodes.Status201Created, response);
@@ -149,10 +115,7 @@ public class EnrollmentsController : BaseApiController
     [ProducesResponseType(typeof(WaitlistCancelledResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> CancelWaitlist(string id, CancellationToken ct)
     {
-        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var waitlistEntryId))
-        {
-            throw DomainException.BadRequest("Invalid waitlist entry id.");
-        }
+        var waitlistEntryId = ParseWaitlistEntryId(id);
 
         var response = await _waitlistService.CancelAsync(CurrentUserId, waitlistEntryId, ct);
 
@@ -170,13 +133,66 @@ public class EnrollmentsController : BaseApiController
         return Ok(response);
     }
 
-    private static long ParseEnrollmentId(string id)
+    private static (long ClassId, int Seats) ValidateIdempotentClassRequest(
+        string? idempotencyKey,
+        long? classId,
+        int? seats)
     {
-        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enrollmentId))
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
         {
-            throw DomainException.BadRequest("Invalid enrollment id.");
+            throw DomainException.BadRequest("Idempotency-Key header is required.");
         }
 
-        return enrollmentId;
+        if (classId is null)
+        {
+            throw DomainException.BadRequest("classId is required.");
+        }
+
+        if (seats is null || seats < 1)
+        {
+            throw DomainException.BadRequest("seats must be at least 1.");
+        }
+
+        return (classId.Value, seats.Value);
+    }
+
+    private static int ValidateSeatsRequest(ChangeEnrollmentSeatsRequest? request)
+    {
+        if (request is null)
+        {
+            throw DomainException.BadRequest("Request body is required.");
+        }
+
+        if (request.Seats is null)
+        {
+            throw DomainException.BadRequest("seats is required.");
+        }
+
+        if (request.Seats < 1)
+        {
+            throw DomainException.BadRequest("seats must be at least 1.");
+        }
+
+        return request.Seats.Value;
+    }
+
+    private static long ParseEnrollmentId(string id)
+    {
+        return ParseId(id, "Invalid enrollment id.");
+    }
+
+    private static long ParseWaitlistEntryId(string id)
+    {
+        return ParseId(id, "Invalid waitlist entry id.");
+    }
+
+    private static long ParseId(string id, string errorMessage)
+    {
+        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            throw DomainException.BadRequest(errorMessage);
+        }
+
+        return value;
     }
 }
