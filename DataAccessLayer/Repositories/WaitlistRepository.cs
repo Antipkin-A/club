@@ -22,4 +22,31 @@ public class WaitlistRepository : GenericRepository<WaitlistEntry>, IWaitlistRep
                 """)
             .ToListAsync(ct);
     }
+
+    public async Task<WaitlistEntry?> GetWaitingAsync(
+        long userId,
+        long classId,
+        CancellationToken ct = default)
+    {
+        return await _dbSet.FirstOrDefaultAsync(
+            x => x.UserId == userId
+                && x.ClassId == classId
+                && x.Status == WaitlistStatuses.Waiting,
+            ct);
+    }
+
+    public async Task<int> GetWaitingPositionAsync(
+        long classId,
+        DateTime createdAt,
+        long entryId,
+        CancellationToken ct = default)
+    {
+        var earlier = await _dbSet.CountAsync(
+            x => x.ClassId == classId
+                && x.Status == WaitlistStatuses.Waiting
+                && (x.CreatedAt < createdAt || (x.CreatedAt == createdAt && x.Id < entryId)),
+            ct);
+
+        return earlier + 1;
+    }
 }
