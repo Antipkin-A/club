@@ -13,6 +13,8 @@ public interface IUnitOfWork : IUnitOfWorkBase
     IEnrollmentRepository Enrollment { get; }
 
     IPassRepository Pass { get; }
+
+    IIdempotencyRecordRepository IdempotencyRecord { get; }
 }
 
 public class UnitOfWork : UnitOfWorkBase, IUnitOfWork
@@ -30,4 +32,8 @@ public class UnitOfWork : UnitOfWorkBase, IUnitOfWork
         GetRepository<Enrollment, IEnrollmentRepository>(set => new EnrollmentRepository(set));
 
     public IPassRepository Pass => GetRepository<Pass, IPassRepository>(set => new PassRepository(set));
+
+    public IIdempotencyRecordRepository IdempotencyRecord =>
+        GetRepository<IdempotencyRecord, IIdempotencyRecordRepository>(
+            _ => new IdempotencyRecordRepository((ClubDbContext)DbContext));
 }

@@ -20,6 +20,12 @@ public class EnrollmentConfiguration : IEntityTypeConfiguration<Enrollment>
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at").HasColumnType("timestamp with time zone");
 
+        builder.HasIndex(x => x.ClassId);
+
+        builder
+            .HasIndex(x => new { x.ClassId, x.Status })
+            .HasDatabaseName("ix_enrollments_class_id_status");
+
         builder
             .HasOne<User>()
             .WithMany()
