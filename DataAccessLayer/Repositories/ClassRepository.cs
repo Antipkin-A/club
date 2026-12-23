@@ -17,4 +17,14 @@ public class ClassRepository : GenericRepository<Class>, IClassRepository
             .Include(x => x.Enrollments)
             .FirstOrDefaultAsync(x => x.Id == id, ct);
     }
+
+    public async Task<Class?> GetForUpdateAsync(long id, CancellationToken ct = default)
+    {
+        var classes = await _dbSet
+            .FromSqlInterpolated($"SELECT * FROM classes WHERE id = {id} FOR UPDATE")
+            .IgnoreQueryFilters()
+            .ToListAsync(ct);
+
+        return classes.FirstOrDefault();
+    }
 }

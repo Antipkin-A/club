@@ -6,4 +6,6 @@ namespace DataAccessLayer.Repositories;
 public interface IClassRepository : IGenericRepository<Class>
 {
     Task<Class?> GetWithEnrollmentsAsync(long id, CancellationToken ct = default);
+
+    Task<Class?> GetForUpdateAsync(long id, CancellationToken ct = default);
 }
