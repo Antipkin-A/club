@@ -8,4 +8,8 @@ public interface IPassRepository : IGenericRepository<Pass>
     Task<Pass?> GetByUserAsync(long userId, CancellationToken ct = default);
 
     Task<Pass?> GetByUserForUpdateAsync(long userId, CancellationToken ct = default);
+
+    Task<List<Pass>> GetByUsersForUpdateAsync(
+        IReadOnlyCollection<long> userIds,
+        CancellationToken ct = default);
 }

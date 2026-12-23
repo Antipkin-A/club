@@ -24,4 +24,25 @@ public class PassRepository : GenericRepository<Pass>, IPassRepository
 
         return passes.FirstOrDefault();
     }
+
+    public async Task<List<Pass>> GetByUsersForUpdateAsync(
+        IReadOnlyCollection<long> userIds,
+        CancellationToken ct = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return new List<Pass>();
+        }
+
+        var ids = userIds.Distinct().OrderBy(x => x).ToArray();
+
+        return await _dbSet
+            .FromSqlInterpolated($"""
+                SELECT * FROM passes
+                WHERE user_id = ANY({ids})
+                ORDER BY user_id
+                FOR UPDATE
+                """)
+            .ToListAsync(ct);
+    }
 }

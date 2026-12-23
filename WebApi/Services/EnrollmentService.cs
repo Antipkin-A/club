@@ -228,7 +228,13 @@ public class EnrollmentService : IEnrollmentService
 
         // решение: уменьшение мест тоже отдаёт освободившиеся места очереди, как и отмена.
         var waitingEntries = await _unitOfWork.Waitlist.GetWaitingForUpdateAsync(enrollment.ClassId, ct);
-        var passes = await LockPassesAsync(new[] { enrollment.UserId }, waitingEntries, ct);
+        var candidates = await SelectWaitlistCandidatesAsync(
+            enrollment.ClassId,
+            scheduledClass.Capacity,
+            enrollment.Seats - seats,
+            waitingEntries,
+            ct);
+        var passes = await LockPassesAsync(new[] { enrollment.UserId }, candidates, ct);
 
         if (!passes.TryGetValue(enrollment.UserId, out var ownPass))
         {
@@ -242,7 +248,7 @@ public class EnrollmentService : IEnrollmentService
 
         await _unitOfWork.SaveChangesAsync(ct);
 
-        await ConvertWaitlistAsync(scheduledClass, waitingEntries, passes, now, ct);
+        await ConvertWaitlistAsync(scheduledClass, candidates, passes, now, ct);
 
         var decreasedRoom = await GetRoomAsync(scheduledClass.RoomId, ct);
         var decreasedResponse = BuildCard(enrollment, scheduledClass, decreasedRoom, ownPass);
@@ -291,8 +297,13 @@ public class EnrollmentService : IEnrollmentService
         var waitingEntries = scheduledClass.IsCancelled
             ? new List<WaitlistEntry>()
             : await _unitOfWork.Waitlist.GetWaitingForUpdateAsync(enrollment.ClassId, ct);
-
-        var passes = await LockPassesAsync(new[] { enrollment.UserId }, waitingEntries, ct);
+        var candidates = await SelectWaitlistCandidatesAsync(
+            enrollment.ClassId,
+            scheduledClass.Capacity,
+            enrollment.Seats,
+            waitingEntries,
+            ct);
+        var passes = await LockPassesAsync(new[] { enrollment.UserId }, candidates, ct);
 
         if (!passes.TryGetValue(enrollment.UserId, out var pass))
         {
@@ -314,7 +325,7 @@ public class EnrollmentService : IEnrollmentService
 
         if (!scheduledClass.IsCancelled)
         {
-            await ConvertWaitlistAsync(scheduledClass, waitingEntries, passes, now, ct);
+            await ConvertWaitlistAsync(scheduledClass, candidates, passes, now, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -339,30 +350,56 @@ public class EnrollmentService : IEnrollmentService
             ?? throw new InvalidOperationException("Room not found.");
     }
 
+    private async Task<List<WaitlistEntry>> SelectWaitlistCandidatesAsync(
+        long classId,
+        int capacity,
+        int freedSeats,
+        List<WaitlistEntry> waitingEntries,
+        CancellationToken ct)
+    {
+        if (waitingEntries.Count == 0 || freedSeats <= 0)
+        {
+            return new List<WaitlistEntry>();
+        }
+
+        var activeSeats = await _unitOfWork.Enrollment.GetActiveSeatsAsync(classId, ct);
+        var freeSeatsAfter = capacity - activeSeats + freedSeats;
+
+        if (freeSeatsAfter <= 0)
+        {
+            return new List<WaitlistEntry>();
+        }
+
+        return waitingEntries
+            .Where(x => x.Status == WaitlistStatuses.Waiting
+                && x.Seats > 0
+                && x.Seats <= freeSeatsAfter)
+            .ToList();
+    }
+
     private async Task<Dictionary<long, Pass>> LockPassesAsync(
         IEnumerable<long> userIds,
-        IEnumerable<WaitlistEntry> waitingEntries,
+        IEnumerable<WaitlistEntry> candidates,
         CancellationToken ct)
     {
         var ids = userIds
-            .Concat(waitingEntries.Select(x => x.UserId))
+            .Concat(candidates.Select(x => x.UserId))
             .Distinct()
             .OrderBy(x => x)
             .ToList();
 
-        var passes = new Dictionary<long, Pass>();
+        var passes = ids.Count == 0
+            ? new List<Pass>()
+            : await _unitOfWork.Pass.GetByUsersForUpdateAsync(ids, ct);
 
-        foreach (var id in ids)
+        var result = new Dictionary<long, Pass>();
+
+        foreach (var pass in passes)
         {
-            var pass = await _unitOfWork.Pass.GetByUserForUpdateAsync(id, ct);
-
-            if (pass is not null)
-            {
-                passes[id] = pass;
-            }
+            result[pass.UserId] = pass;
         }
 
-        return passes;
+        return result;
     }
 
     private async Task ConvertWaitlistAsync(
