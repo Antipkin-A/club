@@ -20,40 +20,7 @@ public class AnalyticsRepository : GenericRepository<Class>, IAnalyticsRepositor
         long? roomId,
         CancellationToken ct = default)
     {
-        var database = _context.Database;
-
-        if (roomId.HasValue)
-        {
-            var room = roomId.Value;
-
-            return await database
-                .SqlQuery<AnalyticsLoadData>($"""
-                    SELECT
-                        (c.starts_at AT TIME ZONE 'UTC')::date AS "Date",
-                        c.room_id AS "RoomId",
-                        r.name AS "RoomName",
-                        COUNT(*)::int AS "ClassesCount",
-                        SUM(c.capacity)::int AS "TotalCapacity",
-                        COALESCE(SUM(e.booked), 0)::int AS "BookedSeats"
-                    FROM classes c
-                    INNER JOIN rooms r ON r.id = c.room_id
-                    LEFT JOIN (
-                        SELECT class_id, SUM(seats) AS booked
-                        FROM enrollments
-                        WHERE status = {EnrollmentStatuses.Active}
-                        GROUP BY class_id
-                    ) e ON e.class_id = c.id
-                    WHERE c.is_cancelled = FALSE
-                        AND (c.starts_at AT TIME ZONE 'UTC')::date >= {from}
-                        AND (c.starts_at AT TIME ZONE 'UTC')::date <= {to}
-                        AND c.room_id = {room}
-                    GROUP BY (c.starts_at AT TIME ZONE 'UTC')::date, c.room_id, r.name
-                    ORDER BY (c.starts_at AT TIME ZONE 'UTC')::date, c.room_id
-                    """)
-                .ToListAsync(ct);
-        }
-
-        return await database
+        return await _context.Database
             .SqlQuery<AnalyticsLoadData>($"""
                 SELECT
                     (c.starts_at AT TIME ZONE 'UTC')::date AS "Date",
@@ -73,6 +40,7 @@ public class AnalyticsRepository : GenericRepository<Class>, IAnalyticsRepositor
                 WHERE c.is_cancelled = FALSE
                     AND (c.starts_at AT TIME ZONE 'UTC')::date >= {from}
                     AND (c.starts_at AT TIME ZONE 'UTC')::date <= {to}
+                    AND (CAST({roomId} AS bigint) IS NULL OR c.room_id = {roomId})
                 GROUP BY (c.starts_at AT TIME ZONE 'UTC')::date, c.room_id, r.name
                 ORDER BY (c.starts_at AT TIME ZONE 'UTC')::date, c.room_id
                 """)
