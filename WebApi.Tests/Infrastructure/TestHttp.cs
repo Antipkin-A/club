@@ -61,6 +61,31 @@ public static class TestHttp
         return await client.SendAsync(request);
     }
 
+    public static async Task<HttpResponseMessage> GetScheduleAsync(
+        HttpClient client,
+        string? from = null,
+        string? to = null,
+        string? roomId = null,
+        string? limit = null,
+        string? continuationToken = null)
+    {
+        var parts = new List<string>();
+
+        AddQueryPart(parts, "from", from);
+        AddQueryPart(parts, "to", to);
+        AddQueryPart(parts, "roomId", roomId);
+        AddQueryPart(parts, "limit", limit);
+        AddQueryPart(parts, "continuationToken", continuationToken);
+
+        var url = parts.Count == 0
+            ? "/schedule"
+            : $"/schedule?{string.Join("&", parts)}";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+
+        return await client.SendAsync(request);
+    }
+
     public static async Task<HttpResponseMessage> PostCancelAsync(
         HttpClient client,
         string enrollmentId)
@@ -68,6 +93,14 @@ public static class TestHttp
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/enrollments/{enrollmentId}/cancel");
 
         return await client.SendAsync(request);
+    }
+
+    private static void AddQueryPart(List<string> parts, string name, string? value)
+    {
+        if (value is not null)
+        {
+            parts.Add($"{name}={Uri.EscapeDataString(value)}");
+        }
     }
 
     public static StringContent JsonContent(object? body)

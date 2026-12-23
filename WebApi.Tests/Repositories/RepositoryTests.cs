@@ -76,6 +76,68 @@ public class RepositoryTests
     }
 
     [TestMethod]
+    public async Task ClassRepository_GetSchedulePageAsync_FiltersCancelledAndAggregates()
+    {
+        var user = await TestData.CreateUserAsync();
+        var otherUser = await TestData.CreateUserAsync();
+        var roomId = await TestData.CreateRoomAsync("Schedule repo room");
+        var otherRoomId = await TestData.CreateRoomAsync("Schedule repo other room");
+        var baseTime = DateTime.UtcNow.Date.AddDays(50);
+
+        var included = await TestData.CreateClassAsync(
+            roomId: roomId,
+            startsAt: baseTime.AddHours(2),
+            capacity: 10);
+        await TestData.CreateClassAsync(
+            roomId: roomId,
+            startsAt: baseTime.AddHours(1),
+            isCancelled: true);
+        await TestData.CreateClassAsync(
+            roomId: otherRoomId,
+            startsAt: baseTime.AddHours(2).AddMinutes(30));
+        await TestData.CreateClassAsync(
+            roomId: roomId,
+            startsAt: baseTime.AddHours(5));
+
+        await TestData.CreateEnrollmentAsync(otherUser.Id, included.Id, seats: 2);
+        await TestData.CreateEnrollmentAsync(user.Id, included.Id, seats: 1);
+        await TestData.CreateEnrollmentAsync(
+            user.Id,
+            included.Id,
+            seats: 4,
+            status: EnrollmentStatuses.Cancelled);
+
+        var rows = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Class.GetSchedulePageAsync(
+                user.Id,
+                baseTime.AddHours(1),
+                baseTime.AddHours(4),
+                roomId,
+                null,
+                null,
+                10));
+
+        Assert.AreEqual(1, rows.Count);
+        Assert.AreEqual(included.Id, rows[0].ClassId);
+        Assert.AreEqual("Schedule repo room", rows[0].RoomName);
+        Assert.AreEqual(10, rows[0].Capacity);
+        Assert.AreEqual(3, rows[0].ActiveSeats);
+        Assert.AreEqual(1, rows[0].MySeats);
+
+        var afterCursor = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Class.GetSchedulePageAsync(
+                user.Id,
+                baseTime.AddHours(1),
+                baseTime.AddHours(4),
+                roomId,
+                rows[0].StartsAt,
+                rows[0].ClassId,
+                10));
+
+        Assert.AreEqual(0, afterCursor.Count);
+    }
+
+    [TestMethod]
     public async Task EnrollmentRepository_GetCardAsync_LoadsRoomAndCancelledClass()
     {
         var roomId = await TestData.CreateRoomAsync("Card room");
