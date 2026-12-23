@@ -13,6 +13,7 @@ namespace WebApi.Services;
 
 public class EnrollmentService : IEnrollmentService
 {
+    // решение: ключ идемпотентности действует отдельно для каждой операции (scope).
     private const string CreateScope = "enrollment-create";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -341,6 +342,7 @@ public class EnrollmentService : IEnrollmentService
             throw DomainException.Conflict("class-started");
         }
 
+        // решение: на занятии, отменённом клубом, очередь не раздаётся и остаётся как есть.
         var waitingEntries = scheduledClass.IsCancelled
             ? new List<WaitlistEntry>()
             : await _unitOfWork.Waitlist.GetWaitingForUpdateAsync(enrollment.ClassId, ct);

@@ -91,6 +91,7 @@ builder.Services.AddRateLimiter(options =>
             return RateLimitPartition.GetNoLimiter("anonymous");
         }
 
+        // решение: лимит 60 запросов в минуту на пользователя реализован fixed window.
         return RateLimitPartition.GetFixedWindowLimiter(userId, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 60,

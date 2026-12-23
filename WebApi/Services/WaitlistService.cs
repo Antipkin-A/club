@@ -11,6 +11,7 @@ namespace WebApi.Services;
 
 public class WaitlistService : IWaitlistService
 {
+    // решение: ключ идемпотентности действует отдельно для каждой операции (scope).
     private const string CreateScope = "waitlist-create";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

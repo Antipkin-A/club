@@ -41,6 +41,7 @@ public class WaitlistRepository : GenericRepository<WaitlistEntry>, IWaitlistRep
         long entryId,
         CancellationToken ct = default)
     {
+        // решение: при равном времени постановки порядок и позиция определяются id записи.
         var earlier = await _dbSet.CountAsync(
             x => x.ClassId == classId
                 && x.Status == WaitlistStatuses.Waiting
