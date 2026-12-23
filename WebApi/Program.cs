@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using StackExchange.Redis;
 using WebApi.Auth;
+using WebApi.Caching;
 using WebApi.Idempotency;
 using WebApi.Middleware;
 using WebApi.RateLimiting;
@@ -38,6 +39,7 @@ builder.Services.AddDbContext<ClubDbContext>(options =>
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<IIdempotencyService, IdempotencyService>();
+builder.Services.AddSingleton<IEnrollmentCardCache, EnrollmentCardCache>();
 builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>

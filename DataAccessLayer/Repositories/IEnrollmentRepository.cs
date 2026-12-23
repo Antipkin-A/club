@@ -10,4 +10,6 @@ public interface IEnrollmentRepository : IGenericRepository<Enrollment>
     Task<int> GetActiveSeatsAsync(long classId, CancellationToken ct = default);
 
     Task<Enrollment?> GetForUpdateAsync(long id, CancellationToken ct = default);
+
+    Task<Enrollment?> GetCardAsync(long id, CancellationToken ct = default);
 }

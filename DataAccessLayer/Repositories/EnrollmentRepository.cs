@@ -33,4 +33,13 @@ public class EnrollmentRepository : GenericRepository<Enrollment>, IEnrollmentRe
 
         return enrollments.FirstOrDefault();
     }
+
+    public async Task<Enrollment?> GetCardAsync(long id, CancellationToken ct = default)
+    {
+        return await _dbSet
+            .Include(x => x.Class)
+            .ThenInclude(x => x.Room)
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(x => x.Id == id, ct);
+    }
 }
