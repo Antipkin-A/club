@@ -51,9 +51,9 @@ public class ScheduleController : BaseApiController
 
         long? parsedRoomId = null;
 
-        if (roomId is not null)
+        if (Request.Query.ContainsKey("roomId"))
         {
-            if (!long.TryParse(roomId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            if (!long.TryParse(roomId ?? string.Empty, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
             {
                 throw DomainException.BadRequest("Invalid roomId.");
             }
@@ -63,8 +63,8 @@ public class ScheduleController : BaseApiController
 
         var parsedLimit = 20;
 
-        if (limit is not null
-            && (!int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedLimit)
+        if (Request.Query.ContainsKey("limit")
+            && (!int.TryParse(limit ?? string.Empty, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedLimit)
                 || parsedLimit < 1
                 || parsedLimit > 100))
         {
@@ -73,8 +73,8 @@ public class ScheduleController : BaseApiController
 
         ScheduleCursor? cursor = null;
 
-        if (continuationToken is not null
-            && (!ScheduleCursorCodec.TryDecode(continuationToken, out cursor) || cursor is null))
+        if (Request.Query.ContainsKey("continuationToken")
+            && (!ScheduleCursorCodec.TryDecode(continuationToken ?? string.Empty, out cursor) || cursor is null))
         {
             throw DomainException.BadRequest("Invalid continuationToken.");
         }

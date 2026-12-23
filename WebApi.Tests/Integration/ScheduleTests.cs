@@ -265,7 +265,8 @@ public class ScheduleTests
             (from: (string?)"2030-01-01T00:00:00Z", to: (string?)"2030-01-02T00:00:00Z", roomId: (string?)null, limit: (string?)"0", token: (string?)null),
             (from: (string?)"2030-01-01T00:00:00Z", to: (string?)"2030-01-02T00:00:00Z", roomId: (string?)null, limit: (string?)"101", token: (string?)null),
             (from: (string?)"2030-01-01T00:00:00Z", to: (string?)"2030-01-02T00:00:00Z", roomId: (string?)null, limit: (string?)"abc", token: (string?)null),
-            (from: (string?)"2030-01-01T00:00:00Z", to: (string?)"2030-01-02T00:00:00Z", roomId: (string?)null, limit: (string?)null, token: (string?)"not-a-token")
+            (from: (string?)"2030-01-01T00:00:00Z", to: (string?)"2030-01-02T00:00:00Z", roomId: (string?)null, limit: (string?)null, token: (string?)"not-a-token"),
+            (from: (string?)"2030-01-01T00:00:00Z", to: (string?)"2030-01-02T00:00:00Z", roomId: (string?)null, limit: (string?)null, token: (string?)"")
         };
 
         foreach (var query in queries)
