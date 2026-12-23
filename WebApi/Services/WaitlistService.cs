@@ -80,13 +80,13 @@ public class WaitlistService : IWaitlistService
             throw DomainException.Conflict("class-cancelled");
         }
 
-        if (now >= scheduledClass.StartsAt)
+        if (scheduledClass.HasStarted(now))
         {
             throw DomainException.Conflict("class-started");
         }
 
         var activeSeats = await _unitOfWork.Enrollment.GetActiveSeatsAsync(classId, ct);
-        var freeSeats = Math.Max(0, scheduledClass.Capacity - activeSeats);
+        var freeSeats = scheduledClass.FreeSeats(activeSeats);
 
         if (freeSeats >= seats)
         {
@@ -147,15 +147,14 @@ public class WaitlistService : IWaitlistService
         // решение: запись в статусе converted уже не находится в очереди, поэтому для неё 404.
         if (entry is null
             || entry.UserId != userId
-            || entry.Status == WaitlistStatuses.Converted)
+            || entry.IsConverted)
         {
             throw DomainException.NotFound("Waitlist entry not found");
         }
 
-        if (entry.Status == WaitlistStatuses.Waiting)
+        if (entry.IsWaiting)
         {
-            entry.Status = WaitlistStatuses.Cancelled;
-            entry.CancelledAt = UtcTime.Now(_timeProvider);
+            entry.Cancel(UtcTime.Now(_timeProvider));
 
             await _unitOfWork.SaveChangesAsync(ct);
         }

@@ -11,4 +11,24 @@ public class Pass : IEntity
     public int RemainingVisits { get; set; }
 
     public DateOnly ValidUntil { get; set; }
+
+    public bool IsExpired(DateOnly today)
+    {
+        return ValidUntil < today;
+    }
+
+    public bool CanSpend(int seats)
+    {
+        return RemainingVisits >= seats;
+    }
+
+    public void Spend(int seats)
+    {
+        RemainingVisits -= seats;
+    }
+
+    public void Refund(int seats)
+    {
+        RemainingVisits += seats;
+    }
 }

@@ -85,7 +85,7 @@ public class EnrollmentService : IEnrollmentService
             throw DomainException.Conflict("class-cancelled");
         }
 
-        if (now >= scheduledClass.StartsAt)
+        if (scheduledClass.HasStarted(now))
         {
             throw DomainException.Conflict("class-started");
         }
@@ -97,7 +97,7 @@ public class EnrollmentService : IEnrollmentService
             throw new InvalidOperationException("Pass not found.");
         }
 
-        if (pass.ValidUntil < DateOnly.FromDateTime(now))
+        if (pass.IsExpired(DateOnly.FromDateTime(now)))
         {
             throw DomainException.Conflict("pass-expired");
         }
@@ -109,7 +109,7 @@ public class EnrollmentService : IEnrollmentService
             throw DomainException.Conflict("capacity-exceeded");
         }
 
-        if (pass.RemainingVisits < seats)
+        if (!pass.CanSpend(seats))
         {
             throw DomainException.Conflict("pass-exhausted");
         }
@@ -124,7 +124,7 @@ public class EnrollmentService : IEnrollmentService
             RefundedSeats = 0
         }, ct);
 
-        pass.RemainingVisits -= seats;
+        pass.Spend(seats);
 
         await _unitOfWork.SaveChangesAsync(ct);
 
@@ -207,7 +207,7 @@ public class EnrollmentService : IEnrollmentService
         var now = UtcTime.Now(_timeProvider);
 
         // решение: порядок проверок — отменённая бронь, отменённое занятие, начало занятия, затем условия изменения.
-        if (enrollment.Status == EnrollmentStatuses.Cancelled)
+        if (enrollment.IsCancelled)
         {
             throw DomainException.Conflict("enrollment-cancelled");
         }
@@ -217,7 +217,7 @@ public class EnrollmentService : IEnrollmentService
             throw DomainException.Conflict("class-cancelled");
         }
 
-        if (now >= scheduledClass.StartsAt)
+        if (scheduledClass.HasStarted(now))
         {
             throw DomainException.Conflict("class-started");
         }
@@ -227,7 +227,7 @@ public class EnrollmentService : IEnrollmentService
             var delta = seats - enrollment.Seats;
             var pass = await GetPassForUpdateAsync(userId, ct);
 
-            if (pass.ValidUntil < DateOnly.FromDateTime(now))
+            if (pass.IsExpired(DateOnly.FromDateTime(now)))
             {
                 throw DomainException.Conflict("pass-expired");
             }
@@ -239,13 +239,13 @@ public class EnrollmentService : IEnrollmentService
                 throw DomainException.Conflict("capacity-exceeded");
             }
 
-            if (pass.RemainingVisits < delta)
+            if (!pass.CanSpend(delta))
             {
                 throw DomainException.Conflict("pass-exhausted");
             }
 
-            enrollment.Seats = seats;
-            pass.RemainingVisits -= delta;
+            enrollment.ChangeSeats(seats);
+            pass.Spend(delta);
 
             await _unitOfWork.SaveChangesAsync(ct);
 
@@ -287,8 +287,8 @@ public class EnrollmentService : IEnrollmentService
 
         var refund = enrollment.Seats - seats;
 
-        enrollment.Seats = seats;
-        ownPass.RemainingVisits += refund;
+        enrollment.ChangeSeats(seats);
+        ownPass.Refund(refund);
 
         await _unitOfWork.SaveChangesAsync(ct);
 
@@ -323,7 +323,7 @@ public class EnrollmentService : IEnrollmentService
         var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(enrollment.ClassId, ct)
             ?? throw DomainException.NotFound("Class not found");
 
-        if (enrollment.Status == EnrollmentStatuses.Cancelled)
+        if (enrollment.IsCancelled)
         {
             await transaction.CommitAsync(ct);
 
@@ -337,7 +337,7 @@ public class EnrollmentService : IEnrollmentService
 
         var now = UtcTime.Now(_timeProvider);
 
-        if (!scheduledClass.IsCancelled && now >= scheduledClass.StartsAt)
+        if (!scheduledClass.IsCancelled && scheduledClass.HasStarted(now))
         {
             throw DomainException.Conflict("class-started");
         }
@@ -365,10 +365,8 @@ public class EnrollmentService : IEnrollmentService
                 ? enrollment.Seats
                 : 0;
 
-        enrollment.Status = EnrollmentStatuses.Cancelled;
-        enrollment.CancelledAt = now;
-        enrollment.RefundedSeats = refund;
-        pass.RemainingVisits += refund;
+        enrollment.Cancel(now, refund);
+        pass.Refund(refund);
 
         await _unitOfWork.SaveChangesAsync(ct);
 
@@ -468,13 +466,13 @@ public class EnrollmentService : IEnrollmentService
             return convertedUserIds;
         }
 
-        if (scheduledClass.IsCancelled || now >= scheduledClass.StartsAt)
+        if (scheduledClass.IsCancelled || scheduledClass.HasStarted(now))
         {
             return convertedUserIds;
         }
 
         var activeSeats = await _unitOfWork.Enrollment.GetActiveSeatsAsync(scheduledClass.Id, ct);
-        var freeSeats = scheduledClass.Capacity - activeSeats;
+        var freeSeats = scheduledClass.FreeSeats(activeSeats);
 
         if (freeSeats <= 0)
         {
@@ -487,7 +485,7 @@ public class EnrollmentService : IEnrollmentService
         // решение: неподходящих ожидающих пропускаем, чтобы просроченный абонемент или нехватка мест не блокировали очередь.
         foreach (var entry in waitingEntries.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id))
         {
-            if (entry.Status != WaitlistStatuses.Waiting || entry.Seats <= 0 || entry.Seats > freeSeats)
+            if (!entry.IsWaiting || entry.Seats <= 0 || entry.Seats > freeSeats)
             {
                 continue;
             }
@@ -497,7 +495,7 @@ public class EnrollmentService : IEnrollmentService
                 continue;
             }
 
-            if (pass.ValidUntil < today || pass.RemainingVisits < entry.Seats)
+            if (pass.IsExpired(today) || !pass.CanSpend(entry.Seats))
             {
                 continue;
             }
@@ -512,8 +510,8 @@ public class EnrollmentService : IEnrollmentService
                 RefundedSeats = 0
             }, ct);
 
-            pass.RemainingVisits -= entry.Seats;
-            entry.Status = WaitlistStatuses.Converted;
+            pass.Spend(entry.Seats);
+            entry.Convert();
             freeSeats -= entry.Seats;
             convertedUserIds.Add(entry.UserId);
             changed = true;

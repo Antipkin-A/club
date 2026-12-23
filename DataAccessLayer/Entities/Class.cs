@@ -21,4 +21,14 @@ public class Class : IEntity
     public Room Room { get; set; } = null!;
 
     public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
+
+    public bool HasStarted(DateTime now)
+    {
+        return now >= StartsAt;
+    }
+
+    public int FreeSeats(int activeSeats)
+    {
+        return Math.Max(0, Capacity - activeSeats);
+    }
 }

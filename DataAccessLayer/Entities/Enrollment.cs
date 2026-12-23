@@ -21,4 +21,20 @@ public class Enrollment : IEntity
     public int RefundedSeats { get; set; }
 
     public Class Class { get; set; } = null!;
+
+    public bool IsActive => Status == EnrollmentStatuses.Active;
+
+    public bool IsCancelled => Status == EnrollmentStatuses.Cancelled;
+
+    public void ChangeSeats(int seats)
+    {
+        Seats = seats;
+    }
+
+    public void Cancel(DateTime now, int refundedSeats)
+    {
+        Status = EnrollmentStatuses.Cancelled;
+        CancelledAt = now;
+        RefundedSeats = refundedSeats;
+    }
 }

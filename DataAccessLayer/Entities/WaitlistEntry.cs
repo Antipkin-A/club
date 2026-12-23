@@ -17,4 +17,21 @@ public class WaitlistEntry : IEntity
     public DateTime CreatedAt { get; set; }
 
     public DateTime? CancelledAt { get; set; }
+
+    public bool IsWaiting => Status == WaitlistStatuses.Waiting;
+
+    public bool IsConverted => Status == WaitlistStatuses.Converted;
+
+    public bool IsCancelled => Status == WaitlistStatuses.Cancelled;
+
+    public void Convert()
+    {
+        Status = WaitlistStatuses.Converted;
+    }
+
+    public void Cancel(DateTime now)
+    {
+        Status = WaitlistStatuses.Cancelled;
+        CancelledAt = now;
+    }
 }
