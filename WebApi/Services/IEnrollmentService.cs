@@ -10,4 +10,10 @@ public interface IEnrollmentService
         int seats,
         string idempotencyKey,
         CancellationToken ct = default);
+
+    Task<EnrollmentCardResponse> ChangeSeatsAsync(
+        long userId,
+        long enrollmentId,
+        int seats,
+        CancellationToken ct = default);
 }

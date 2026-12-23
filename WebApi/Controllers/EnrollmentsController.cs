@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -56,5 +57,41 @@ public class EnrollmentsController : BaseApiController
             ct);
 
         return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpPost("{id}/seats")]
+    [ProducesResponseType(typeof(EnrollmentCardResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ChangeSeats(
+        string id,
+        [FromBody] ChangeEnrollmentSeatsRequest? request,
+        CancellationToken ct)
+    {
+        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enrollmentId))
+        {
+            throw DomainException.BadRequest("Invalid enrollment id.");
+        }
+
+        if (request is null)
+        {
+            throw DomainException.BadRequest("Request body is required.");
+        }
+
+        if (request.Seats is null)
+        {
+            throw DomainException.BadRequest("seats is required.");
+        }
+
+        if (request.Seats < 1)
+        {
+            throw DomainException.BadRequest("seats must be at least 1.");
+        }
+
+        var response = await _enrollmentService.ChangeSeatsAsync(
+            CurrentUserId,
+            enrollmentId,
+            request.Seats.Value,
+            ct);
+
+        return Ok(response);
     }
 }

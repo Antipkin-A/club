@@ -142,4 +142,129 @@ public class EnrollmentService : IEnrollmentService
 
         return response;
     }
+
+    public async Task<EnrollmentCardResponse> ChangeSeatsAsync(
+        long userId,
+        long enrollmentId,
+        int seats,
+        CancellationToken ct = default)
+    {
+        await using var transaction = await _unitOfWork.DbContext.Database.BeginTransactionAsync(ct);
+
+        var peek = await _unitOfWork.Enrollment.GetAsNoTrackingAsync(enrollmentId, ct);
+
+        if (peek is null || peek.UserId != userId)
+        {
+            throw DomainException.NotFound("Enrollment not found");
+        }
+
+        var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(peek.ClassId, ct)
+            ?? throw DomainException.NotFound("Class not found");
+
+        var pass = await _unitOfWork.Pass.GetByUserForUpdateAsync(userId, ct)
+            ?? throw new InvalidOperationException("Pass not found.");
+
+        var enrollment = await _unitOfWork.Enrollment.GetForUpdateAsync(enrollmentId, ct);
+
+        if (enrollment is null || enrollment.UserId != userId)
+        {
+            throw DomainException.NotFound("Enrollment not found");
+        }
+
+        var now = UtcTime.Now(_timeProvider);
+
+        // решение: порядок проверок — отменённая бронь, отменённое занятие, начало занятия, затем условия изменения.
+        if (enrollment.Status == EnrollmentStatuses.Cancelled)
+        {
+            throw DomainException.Conflict("enrollment-cancelled");
+        }
+
+        if (scheduledClass.IsCancelled)
+        {
+            throw DomainException.Conflict("class-cancelled");
+        }
+
+        if (now >= scheduledClass.StartsAt)
+        {
+            throw DomainException.Conflict("class-started");
+        }
+
+        if (seats > enrollment.Seats)
+        {
+            var delta = seats - enrollment.Seats;
+
+            if (pass.ValidUntil < DateOnly.FromDateTime(now))
+            {
+                throw DomainException.Conflict("pass-expired");
+            }
+
+            var activeSeats = await _unitOfWork.Enrollment.GetActiveSeatsAsync(enrollment.ClassId, ct);
+
+            if (activeSeats + delta > scheduledClass.Capacity)
+            {
+                throw DomainException.Conflict("capacity-exceeded");
+            }
+
+            if (pass.RemainingVisits < delta)
+            {
+                throw DomainException.Conflict("pass-exhausted");
+            }
+
+            enrollment.Seats = seats;
+            pass.RemainingVisits -= delta;
+
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+        else if (seats < enrollment.Seats)
+        {
+            var delta = enrollment.Seats - seats;
+
+            enrollment.Seats = seats;
+            pass.RemainingVisits += delta;
+
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+
+        var room = await _unitOfWork.Room.GetByIdAsync(scheduledClass.RoomId, ct)
+            ?? throw new InvalidOperationException("Room not found.");
+
+        var response = BuildCard(enrollment, scheduledClass, room, pass);
+
+        await transaction.CommitAsync(ct);
+
+        return response;
+    }
+
+    private static EnrollmentCardResponse BuildCard(
+        Enrollment enrollment,
+        Class scheduledClass,
+        Room room,
+        Pass pass)
+    {
+        return new EnrollmentCardResponse
+        {
+            Id = enrollment.Id,
+            Status = enrollment.Status,
+            Seats = enrollment.Seats,
+            CreatedAt = enrollment.CreatedAt,
+            Class = new EnrollmentClassResponse
+            {
+                Id = scheduledClass.Id,
+                Title = scheduledClass.Title,
+                StartsAt = scheduledClass.StartsAt,
+                DurationMinutes = scheduledClass.DurationMinutes,
+                IsCancelled = scheduledClass.IsCancelled,
+                Room = new EnrollmentRoomResponse
+                {
+                    Id = room.Id,
+                    Name = room.Name
+                }
+            },
+            Pass = new EnrollmentPassResponse
+            {
+                RemainingVisits = pass.RemainingVisits,
+                ValidUntil = pass.ValidUntil
+            }
+        };
+    }
 }
