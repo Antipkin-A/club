@@ -138,6 +138,26 @@ public class RepositoryTests
     }
 
     [TestMethod]
+    public async Task WaitlistRepository_GetForUpdateAsync_ReturnsEntry()
+    {
+        var user = await TestData.CreateUserAsync();
+        var scheduledClass = await TestData.CreateClassAsync();
+        var entry = await TestData.CreateWaitlistEntryAsync(user.Id, scheduledClass.Id);
+
+        var found = await TestApp.WithTransactionAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetForUpdateAsync(entry.Id));
+
+        Assert.IsNotNull(found);
+        Assert.AreEqual(entry.Id, found!.Id);
+        Assert.AreEqual(user.Id, found.UserId);
+
+        var missing = await TestApp.WithTransactionAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetForUpdateAsync(9_999_999_999L));
+
+        Assert.IsNull(missing);
+    }
+
+    [TestMethod]
     public async Task WaitlistRepository_GetWaitingAsync_ReturnsOnlyMatchingWaitingEntry()
     {
         var firstUser = await TestData.CreateUserAsync();

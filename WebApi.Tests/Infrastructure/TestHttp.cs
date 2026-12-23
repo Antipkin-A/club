@@ -133,6 +133,17 @@ public static class TestHttp
         return await client.SendAsync(request);
     }
 
+    public static async Task<HttpResponseMessage> PostWaitlistCancelAsync(
+        HttpClient client,
+        string waitlistEntryId)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/enrollments/waitlist/{waitlistEntryId}/cancel");
+
+        return await client.SendAsync(request);
+    }
+
     public static async Task<HttpResponseMessage> PostCancelAsync(
         HttpClient client,
         string enrollmentId)
