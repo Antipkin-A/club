@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using DataAccessLayer.Entities;
 using DataAccessLayer.UnitOfWork;
+using Microsoft.EntityFrameworkCore;
+using WebApi.Errors;
 using WebApi.Time;
 
 namespace WebApi.Idempotency;
@@ -11,6 +14,14 @@ public interface IIdempotencyService
     string ComputeKeyHash(string key);
 
     string ComputeRequestHash(string payload);
+
+    Task<TResponse> ExecuteAsync<TResponse>(
+        long userId,
+        string scope,
+        string key,
+        string requestPayload,
+        Func<CancellationToken, Task<TResponse>> operation,
+        CancellationToken ct = default);
 
     Task<IdempotencyReservation> ReserveAsync(
         long userId,
@@ -29,6 +40,8 @@ public interface IIdempotencyService
 
 public class IdempotencyService : IIdempotencyService
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
 
@@ -36,6 +49,45 @@ public class IdempotencyService : IIdempotencyService
     {
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
+    }
+
+    public async Task<TResponse> ExecuteAsync<TResponse>(
+        long userId,
+        string scope,
+        string key,
+        string requestPayload,
+        Func<CancellationToken, Task<TResponse>> operation,
+        CancellationToken ct = default)
+    {
+        var keyHash = ComputeKeyHash(key);
+        var requestHash = ComputeRequestHash(requestPayload);
+
+        await using var transaction = await _unitOfWork.DbContext.Database.BeginTransactionAsync(ct);
+
+        var reservation = await ReserveAsync(userId, scope, key, keyHash, requestHash, ct);
+
+        if (reservation.Status == IdempotencyReservationStatus.Match)
+        {
+            var stored = JsonSerializer.Deserialize<TResponse>(reservation.ResponseJson!, JsonOptions)!;
+
+            await transaction.CommitAsync(ct);
+
+            return stored;
+        }
+
+        if (reservation.Status == IdempotencyReservationStatus.Conflict)
+        {
+            // решение: повтор ключа с другим телом отклоняется с собственным reason, контракт этот случай не задаёт.
+            throw DomainException.Conflict("idempotency-key-conflict");
+        }
+
+        var response = await operation(ct);
+        var responseJson = JsonSerializer.Serialize(response, JsonOptions);
+
+        await CompleteAsync(reservation.Record, StatusCodes.Status201Created, responseJson, ct);
+        await transaction.CommitAsync(ct);
+
+        return response;
     }
 
     public string ComputeKeyHash(string key)
