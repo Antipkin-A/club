@@ -1,0 +1,60 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using WebApi.Contracts.Enrollments;
+using WebApi.Errors;
+using WebApi.RateLimiting;
+using WebApi.Services;
+
+namespace WebApi.Controllers;
+
+[ApiController]
+[Route("enrollments")]
+[Authorize]
+[EnableRateLimiting(RateLimitPolicies.EnrollmentEndpoints)]
+public class EnrollmentsController : BaseApiController
+{
+    private readonly IEnrollmentService _enrollmentService;
+
+    public EnrollmentsController(IEnrollmentService enrollmentService)
+    {
+        _enrollmentService = enrollmentService;
+    }
+
+    [HttpPost]
+    [ProducesResponseType(typeof(EnrollmentCreatedResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> Create(
+        [FromBody] CreateEnrollmentRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            throw DomainException.BadRequest("Idempotency-Key header is required.");
+        }
+
+        if (request is null)
+        {
+            throw DomainException.BadRequest("Request body is required.");
+        }
+
+        if (request.ClassId is null)
+        {
+            throw DomainException.BadRequest("classId is required.");
+        }
+
+        if (request.Seats is null || request.Seats < 1)
+        {
+            throw DomainException.BadRequest("seats must be at least 1.");
+        }
+
+        var response = await _enrollmentService.CreateAsync(
+            CurrentUserId,
+            request.ClassId.Value,
+            request.Seats.Value,
+            idempotencyKey,
+            ct);
+
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+}
