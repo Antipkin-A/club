@@ -92,6 +92,17 @@ public class EnrollmentsController : BaseApiController
         return Ok(response);
     }
 
+    [HttpGet("{id}")]
+    [ProducesResponseType(typeof(EnrollmentCardResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetCard(string id, CancellationToken ct)
+    {
+        var enrollmentId = ParseEnrollmentId(id);
+
+        var response = await _enrollmentService.GetCardAsync(CurrentUserId, enrollmentId, ct);
+
+        return Ok(response);
+    }
+
     [HttpPost("{id}/cancel")]
     [ProducesResponseType(typeof(CancelEnrollmentResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Cancel(string id, CancellationToken ct)

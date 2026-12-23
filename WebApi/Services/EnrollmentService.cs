@@ -1,7 +1,9 @@
+using System.Data;
 using System.Text.Json;
 using DataAccessLayer.Entities;
 using DataAccessLayer.UnitOfWork;
 using Microsoft.EntityFrameworkCore;
+using WebApi.Caching;
 using WebApi.Contracts.Enrollments;
 using WebApi.Errors;
 using WebApi.Idempotency;
@@ -17,15 +19,18 @@ public class EnrollmentService : IEnrollmentService
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IIdempotencyService _idempotencyService;
+    private readonly IEnrollmentCardCache _enrollmentCardCache;
     private readonly TimeProvider _timeProvider;
 
     public EnrollmentService(
         IUnitOfWork unitOfWork,
         IIdempotencyService idempotencyService,
+        IEnrollmentCardCache enrollmentCardCache,
         TimeProvider timeProvider)
     {
         _unitOfWork = unitOfWork;
         _idempotencyService = idempotencyService;
+        _enrollmentCardCache = enrollmentCardCache;
         _timeProvider = timeProvider;
     }
 
@@ -141,6 +146,42 @@ public class EnrollmentService : IEnrollmentService
 
         await transaction.CommitAsync(ct);
 
+        await _enrollmentCardCache.InvalidateAsync(new[] { userId }, ct);
+
+        return response;
+    }
+
+    public async Task<EnrollmentCardResponse> GetCardAsync(
+        long userId,
+        long enrollmentId,
+        CancellationToken ct = default)
+    {
+        var lookup = await _enrollmentCardCache.GetAsync(userId, enrollmentId, ct);
+
+        if (lookup.Response is not null)
+        {
+            return lookup.Response;
+        }
+
+        await using var transaction = await _unitOfWork.DbContext.Database
+            .BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+
+        var enrollment = await _unitOfWork.Enrollment.GetCardAsync(enrollmentId, ct);
+
+        if (enrollment is null || enrollment.UserId != userId)
+        {
+            throw DomainException.NotFound("Enrollment not found");
+        }
+
+        var pass = await _unitOfWork.Pass.GetByUserAsync(userId, ct)
+            ?? throw new InvalidOperationException("Pass not found.");
+
+        var response = BuildCard(enrollment, enrollment.Class, enrollment.Class.Room, pass);
+
+        await transaction.CommitAsync(ct);
+
+        await _enrollmentCardCache.SetAsync(userId, enrollmentId, lookup.Version, response, ct);
+
         return response;
     }
 
@@ -212,6 +253,8 @@ public class EnrollmentService : IEnrollmentService
 
             await transaction.CommitAsync(ct);
 
+            await _enrollmentCardCache.InvalidateAsync(new[] { userId }, ct);
+
             return increasedResponse;
         }
 
@@ -248,12 +291,16 @@ public class EnrollmentService : IEnrollmentService
 
         await _unitOfWork.SaveChangesAsync(ct);
 
-        await ConvertWaitlistAsync(scheduledClass, candidates, passes, now, ct);
+        var convertedUserIds = await ConvertWaitlistAsync(scheduledClass, candidates, passes, now, ct);
 
         var decreasedRoom = await GetRoomAsync(scheduledClass.RoomId, ct);
         var decreasedResponse = BuildCard(enrollment, scheduledClass, decreasedRoom, ownPass);
 
         await transaction.CommitAsync(ct);
+
+        await _enrollmentCardCache.InvalidateAsync(
+            convertedUserIds.Append(userId),
+            ct);
 
         return decreasedResponse;
     }
@@ -323,12 +370,15 @@ public class EnrollmentService : IEnrollmentService
 
         await _unitOfWork.SaveChangesAsync(ct);
 
-        if (!scheduledClass.IsCancelled)
-        {
-            await ConvertWaitlistAsync(scheduledClass, candidates, passes, now, ct);
-        }
+        var convertedUserIds = scheduledClass.IsCancelled
+            ? new List<long>()
+            : await ConvertWaitlistAsync(scheduledClass, candidates, passes, now, ct);
 
         await transaction.CommitAsync(ct);
+
+        await _enrollmentCardCache.InvalidateAsync(
+            convertedUserIds.Append(userId),
+            ct);
 
         return new CancelEnrollmentResponse
         {
@@ -402,21 +452,23 @@ public class EnrollmentService : IEnrollmentService
         return result;
     }
 
-    private async Task ConvertWaitlistAsync(
+    private async Task<List<long>> ConvertWaitlistAsync(
         Class scheduledClass,
         List<WaitlistEntry> waitingEntries,
         Dictionary<long, Pass> passes,
         DateTime now,
         CancellationToken ct)
     {
+        var convertedUserIds = new List<long>();
+
         if (waitingEntries.Count == 0)
         {
-            return;
+            return convertedUserIds;
         }
 
         if (scheduledClass.IsCancelled || now >= scheduledClass.StartsAt)
         {
-            return;
+            return convertedUserIds;
         }
 
         var activeSeats = await _unitOfWork.Enrollment.GetActiveSeatsAsync(scheduledClass.Id, ct);
@@ -424,7 +476,7 @@ public class EnrollmentService : IEnrollmentService
 
         if (freeSeats <= 0)
         {
-            return;
+            return convertedUserIds;
         }
 
         var today = DateOnly.FromDateTime(now);
@@ -461,6 +513,7 @@ public class EnrollmentService : IEnrollmentService
             pass.RemainingVisits -= entry.Seats;
             entry.Status = WaitlistStatuses.Converted;
             freeSeats -= entry.Seats;
+            convertedUserIds.Add(entry.UserId);
             changed = true;
         }
 
@@ -468,6 +521,8 @@ public class EnrollmentService : IEnrollmentService
         {
             await _unitOfWork.SaveChangesAsync(ct);
         }
+
+        return convertedUserIds;
     }
 
     private static EnrollmentCardResponse BuildCard(

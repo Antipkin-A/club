@@ -21,4 +21,9 @@ public interface IEnrollmentService
         long userId,
         long enrollmentId,
         CancellationToken ct = default);
+
+    Task<EnrollmentCardResponse> GetCardAsync(
+        long userId,
+        long enrollmentId,
+        CancellationToken ct = default);
 }
