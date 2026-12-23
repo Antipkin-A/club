@@ -219,7 +219,7 @@ public class EnrollmentService : IEnrollmentService
                 throw DomainException.Conflict("pass-exhausted");
             }
 
-            enrollment.ChangeSeats(seats);
+            enrollment.Seats = seats;
             pass.Spend(delta);
 
             await _unitOfWork.SaveChangesAsync(ct);
@@ -262,7 +262,7 @@ public class EnrollmentService : IEnrollmentService
 
         var refund = enrollment.Seats - seats;
 
-        enrollment.ChangeSeats(seats);
+        enrollment.Seats = seats;
         ownPass.Refund(refund);
 
         await _unitOfWork.SaveChangesAsync(ct);
@@ -486,7 +486,7 @@ public class EnrollmentService : IEnrollmentService
             }, ct);
 
             pass.Spend(entry.Seats);
-            entry.Convert();
+            entry.Status = WaitlistStatuses.Converted;
             freeSeats -= entry.Seats;
             convertedUserIds.Add(entry.UserId);
             changed = true;

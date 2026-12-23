@@ -26,11 +26,6 @@ public class Enrollment : IEntity
 
     public bool IsCancelled => Status == EnrollmentStatuses.Cancelled;
 
-    public void ChangeSeats(int seats)
-    {
-        Seats = seats;
-    }
-
     public void Cancel(DateTime now, int refundedSeats)
     {
         Status = EnrollmentStatuses.Cancelled;

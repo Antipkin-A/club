@@ -53,9 +53,6 @@ public class EntityDomainTests
         Assert.IsTrue(enrollment.IsActive);
         Assert.IsFalse(enrollment.IsCancelled);
 
-        enrollment.ChangeSeats(4);
-        Assert.AreEqual(4, enrollment.Seats);
-
         var now = new DateTime(2030, 5, 10, 12, 0, 0, DateTimeKind.Utc);
         enrollment.Cancel(now, 3);
 
@@ -75,7 +72,7 @@ public class EntityDomainTests
         Assert.IsFalse(entry.IsConverted);
         Assert.IsFalse(entry.IsCancelled);
 
-        entry.Convert();
+        entry.Status = WaitlistStatuses.Converted;
         Assert.IsTrue(entry.IsConverted);
         Assert.IsFalse(entry.IsWaiting);
 

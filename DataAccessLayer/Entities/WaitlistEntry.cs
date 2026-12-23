@@ -24,11 +24,6 @@ public class WaitlistEntry : IEntity
 
     public bool IsCancelled => Status == WaitlistStatuses.Cancelled;
 
-    public void Convert()
-    {
-        Status = WaitlistStatuses.Converted;
-    }
-
     public void Cancel(DateTime now)
     {
         Status = WaitlistStatuses.Cancelled;
