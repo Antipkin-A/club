@@ -15,6 +15,8 @@ public interface IUnitOfWork : IUnitOfWorkBase
     IPassRepository Pass { get; }
 
     IIdempotencyRecordRepository IdempotencyRecord { get; }
+
+    IWaitlistRepository Waitlist { get; }
 }
 
 public class UnitOfWork : UnitOfWorkBase, IUnitOfWork
@@ -36,4 +38,7 @@ public class UnitOfWork : UnitOfWorkBase, IUnitOfWork
     public IIdempotencyRecordRepository IdempotencyRecord =>
         GetRepository<IdempotencyRecord, IIdempotencyRecordRepository>(
             _ => new IdempotencyRecordRepository((ClubDbContext)DbContext));
+
+    public IWaitlistRepository Waitlist =>
+        GetRepository<WaitlistEntry, IWaitlistRepository>(set => new WaitlistRepository(set));
 }
