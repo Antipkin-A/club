@@ -145,6 +145,20 @@ public class EnrollmentsController : BaseApiController
         return StatusCode(StatusCodes.Status201Created, response);
     }
 
+    [HttpPost("waitlist/{id}/cancel")]
+    [ProducesResponseType(typeof(WaitlistCancelledResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CancelWaitlist(string id, CancellationToken ct)
+    {
+        if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var waitlistEntryId))
+        {
+            throw DomainException.BadRequest("Invalid waitlist entry id.");
+        }
+
+        var response = await _waitlistService.CancelAsync(CurrentUserId, waitlistEntryId, ct);
+
+        return Ok(response);
+    }
+
     [HttpPost("{id}/cancel")]
     [ProducesResponseType(typeof(CancelEnrollmentResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Cancel(string id, CancellationToken ct)

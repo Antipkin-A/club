@@ -133,4 +133,38 @@ public class WaitlistService : IWaitlistService
 
         return response;
     }
+
+    public async Task<WaitlistCancelledResponse> CancelAsync(
+        long userId,
+        long waitlistEntryId,
+        CancellationToken ct = default)
+    {
+        await using var transaction = await _unitOfWork.DbContext.Database.BeginTransactionAsync(ct);
+
+        var entry = await _unitOfWork.Waitlist.GetForUpdateAsync(waitlistEntryId, ct);
+
+        // решение: запись в статусе converted уже не находится в очереди, поэтому для неё 404.
+        if (entry is null
+            || entry.UserId != userId
+            || entry.Status == WaitlistStatuses.Converted)
+        {
+            throw DomainException.NotFound("Waitlist entry not found");
+        }
+
+        if (entry.Status == WaitlistStatuses.Waiting)
+        {
+            entry.Status = WaitlistStatuses.Cancelled;
+            entry.CancelledAt = UtcTime.Now(_timeProvider);
+
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+
+        await transaction.CommitAsync(ct);
+
+        return new WaitlistCancelledResponse
+        {
+            Id = entry.Id,
+            Status = entry.Status
+        };
+    }
 }

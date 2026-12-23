@@ -10,4 +10,9 @@ public interface IWaitlistService
         int seats,
         string idempotencyKey,
         CancellationToken ct = default);
+
+    Task<WaitlistCancelledResponse> CancelAsync(
+        long userId,
+        long waitlistEntryId,
+        CancellationToken ct = default);
 }
