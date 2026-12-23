@@ -171,6 +171,22 @@ public static class TestData
                 .ToListAsync());
     }
 
+    public static async Task<List<WaitlistEntry>> GetWaitlistEntriesAsync(long userId, long classId)
+    {
+        return await TestApp.WithDbAsync(async dbContext =>
+            await dbContext.WaitlistEntries
+                .Where(x => x.UserId == userId && x.ClassId == classId)
+                .OrderBy(x => x.Id)
+                .ToListAsync());
+    }
+
+    public static async Task<int> CountWaitingEntriesAsync(long classId)
+    {
+        return await TestApp.WithDbAsync(async dbContext =>
+            await dbContext.WaitlistEntries
+                .CountAsync(x => x.ClassId == classId && x.Status == WaitlistStatuses.Waiting));
+    }
+
     public static async Task UpdatePassAsync(long passId, int remainingVisits, DateOnly validUntil)
     {
         await TestApp.WithDbAsync(async dbContext =>

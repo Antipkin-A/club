@@ -107,6 +107,32 @@ public static class TestHttp
         return await client.SendAsync(request);
     }
 
+    public static async Task<HttpResponseMessage> PostWaitlistAsync(
+        HttpClient client,
+        object body,
+        string? idempotencyKey = null)
+    {
+        return await PostWaitlistRawAsync(client, JsonContent(body), idempotencyKey);
+    }
+
+    public static async Task<HttpResponseMessage> PostWaitlistRawAsync(
+        HttpClient client,
+        HttpContent content,
+        string? idempotencyKey = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/enrollments/waitlist")
+        {
+            Content = content
+        };
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        }
+
+        return await client.SendAsync(request);
+    }
+
     public static async Task<HttpResponseMessage> PostCancelAsync(
         HttpClient client,
         string enrollmentId)

@@ -138,6 +138,89 @@ public class RepositoryTests
     }
 
     [TestMethod]
+    public async Task WaitlistRepository_GetWaitingAsync_ReturnsOnlyMatchingWaitingEntry()
+    {
+        var firstUser = await TestData.CreateUserAsync();
+        var secondUser = await TestData.CreateUserAsync();
+        var scheduledClass = await TestData.CreateClassAsync();
+        var otherClass = await TestData.CreateClassAsync();
+
+        var expected = await TestData.CreateWaitlistEntryAsync(firstUser.Id, scheduledClass.Id);
+        await TestData.CreateWaitlistEntryAsync(
+            secondUser.Id,
+            scheduledClass.Id,
+            status: WaitlistStatuses.Cancelled);
+        await TestData.CreateWaitlistEntryAsync(firstUser.Id, otherClass.Id);
+
+        var found = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetWaitingAsync(firstUser.Id, scheduledClass.Id));
+
+        Assert.IsNotNull(found);
+        Assert.AreEqual(expected.Id, found!.Id);
+        Assert.AreEqual(WaitlistStatuses.Waiting, found.Status);
+
+        var cancelled = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetWaitingAsync(secondUser.Id, scheduledClass.Id));
+
+        Assert.IsNull(cancelled);
+    }
+
+    [TestMethod]
+    public async Task WaitlistRepository_GetWaitingPositionAsync_CountsEarlierWaitingByCreatedAtAndId()
+    {
+        var firstUser = await TestData.CreateUserAsync();
+        var secondUser = await TestData.CreateUserAsync();
+        var thirdUser = await TestData.CreateUserAsync();
+        var cancelledUser = await TestData.CreateUserAsync();
+        var otherClassUser = await TestData.CreateUserAsync();
+        var scheduledClass = await TestData.CreateClassAsync();
+        var otherClass = await TestData.CreateClassAsync();
+        var baseTime = DateTime.UtcNow.AddMinutes(-10);
+
+        var firstEntry = await TestData.CreateWaitlistEntryAsync(
+            firstUser.Id,
+            scheduledClass.Id,
+            createdAt: baseTime);
+        var secondEntry = await TestData.CreateWaitlistEntryAsync(
+            secondUser.Id,
+            scheduledClass.Id,
+            createdAt: baseTime);
+        var thirdEntry = await TestData.CreateWaitlistEntryAsync(
+            thirdUser.Id,
+            scheduledClass.Id,
+            createdAt: baseTime.AddMinutes(1));
+        await TestData.CreateWaitlistEntryAsync(
+            cancelledUser.Id,
+            scheduledClass.Id,
+            status: WaitlistStatuses.Cancelled,
+            createdAt: baseTime.AddMinutes(-1));
+        await TestData.CreateWaitlistEntryAsync(
+            otherClassUser.Id,
+            otherClass.Id,
+            createdAt: baseTime.AddMinutes(-1));
+
+        var firstPosition = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetWaitingPositionAsync(
+                scheduledClass.Id,
+                firstEntry.CreatedAt,
+                firstEntry.Id));
+        var secondPosition = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetWaitingPositionAsync(
+                scheduledClass.Id,
+                secondEntry.CreatedAt,
+                secondEntry.Id));
+        var thirdPosition = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetWaitingPositionAsync(
+                scheduledClass.Id,
+                thirdEntry.CreatedAt,
+                thirdEntry.Id));
+
+        Assert.AreEqual(1, firstPosition);
+        Assert.AreEqual(2, secondPosition);
+        Assert.AreEqual(3, thirdPosition);
+    }
+
+    [TestMethod]
     public async Task ClassRepository_GetSchedulePageAsync_FiltersCancelledAndAggregates()
     {
         var user = await TestData.CreateUserAsync();
