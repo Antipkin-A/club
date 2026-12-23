@@ -25,13 +25,6 @@ public class EnrollmentRepository : GenericRepository<Enrollment>, IEnrollmentRe
             .SumAsync(x => (int?)x.Seats, ct) ?? 0;
     }
 
-    public async Task<Enrollment?> GetAsNoTrackingAsync(long id, CancellationToken ct = default)
-    {
-        return await _dbSet
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == id, ct);
-    }
-
     public async Task<Enrollment?> GetForUpdateAsync(long id, CancellationToken ct = default)
     {
         var enrollments = await _dbSet

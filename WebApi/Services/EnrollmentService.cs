@@ -152,22 +152,15 @@ public class EnrollmentService : IEnrollmentService
     {
         await using var transaction = await _unitOfWork.DbContext.Database.BeginTransactionAsync(ct);
 
-        var peek = await _unitOfWork.Enrollment.GetAsNoTrackingAsync(enrollmentId, ct);
-
-        if (peek is null || peek.UserId != userId)
-        {
-            throw DomainException.NotFound("Enrollment not found");
-        }
-
-        var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(peek.ClassId, ct)
-            ?? throw DomainException.NotFound("Class not found");
-
         var enrollment = await _unitOfWork.Enrollment.GetForUpdateAsync(enrollmentId, ct);
 
         if (enrollment is null || enrollment.UserId != userId)
         {
             throw DomainException.NotFound("Enrollment not found");
         }
+
+        var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(enrollment.ClassId, ct)
+            ?? throw DomainException.NotFound("Class not found");
 
         var now = UtcTime.Now(_timeProvider);
 
@@ -266,22 +259,15 @@ public class EnrollmentService : IEnrollmentService
     {
         await using var transaction = await _unitOfWork.DbContext.Database.BeginTransactionAsync(ct);
 
-        var peek = await _unitOfWork.Enrollment.GetAsNoTrackingAsync(enrollmentId, ct);
-
-        if (peek is null || peek.UserId != userId)
-        {
-            throw DomainException.NotFound("Enrollment not found");
-        }
-
-        var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(peek.ClassId, ct)
-            ?? throw DomainException.NotFound("Class not found");
-
         var enrollment = await _unitOfWork.Enrollment.GetForUpdateAsync(enrollmentId, ct);
 
         if (enrollment is null || enrollment.UserId != userId)
         {
             throw DomainException.NotFound("Enrollment not found");
         }
+
+        var scheduledClass = await _unitOfWork.Class.GetForUpdateAsync(enrollment.ClassId, ct)
+            ?? throw DomainException.NotFound("Class not found");
 
         if (enrollment.Status == EnrollmentStatuses.Cancelled)
         {

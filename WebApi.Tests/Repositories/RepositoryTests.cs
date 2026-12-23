@@ -1,5 +1,4 @@
 using DataAccessLayer.Entities;
-using Microsoft.EntityFrameworkCore;
 using WebApi.Tests.Infrastructure;
 
 namespace WebApi.Tests.Repositories;
@@ -74,24 +73,6 @@ public class RepositoryTests
             await unitOfWork.Enrollment.GetActiveSeatsAsync(scheduledClass.Id));
 
         Assert.AreEqual(5, activeSeats);
-    }
-
-    [TestMethod]
-    public async Task EnrollmentRepository_GetAsNoTrackingAsync_ReturnsDetachedEntity()
-    {
-        var user = await TestData.CreateUserAsync();
-        var scheduledClass = await TestData.CreateClassAsync();
-        var enrollment = await TestData.CreateEnrollmentAsync(user.Id, scheduledClass.Id, seats: 2);
-
-        await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
-        {
-            var result = await unitOfWork.Enrollment.GetAsNoTrackingAsync(enrollment.Id);
-
-            Assert.IsNotNull(result);
-            Assert.AreEqual(enrollment.Id, result!.Id);
-            Assert.AreEqual(2, result.Seats);
-            Assert.AreEqual(EntityState.Detached, unitOfWork.DbContext.Entry(result).State);
-        });
     }
 
     [TestMethod]
