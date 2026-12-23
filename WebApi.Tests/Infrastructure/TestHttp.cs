@@ -52,6 +52,15 @@ public static class TestHttp
         return await client.SendAsync(request);
     }
 
+    public static async Task<HttpResponseMessage> GetCardAsync(
+        HttpClient client,
+        string enrollmentId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/enrollments/{enrollmentId}");
+
+        return await client.SendAsync(request);
+    }
+
     public static async Task<HttpResponseMessage> PostCancelAsync(
         HttpClient client,
         string enrollmentId)

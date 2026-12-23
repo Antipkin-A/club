@@ -76,6 +76,35 @@ public class RepositoryTests
     }
 
     [TestMethod]
+    public async Task EnrollmentRepository_GetCardAsync_LoadsRoomAndCancelledClass()
+    {
+        var roomId = await TestData.CreateRoomAsync("Card room");
+        var user = await TestData.CreateUserAsync();
+        var scheduledClass = await TestData.CreateClassAsync(
+            roomId: roomId,
+            isCancelled: true,
+            title: "Cancelled card class");
+        var enrollment = await TestData.CreateEnrollmentAsync(user.Id, scheduledClass.Id, seats: 2);
+
+        var result = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Enrollment.GetCardAsync(enrollment.Id));
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(enrollment.Id, result!.Id);
+        Assert.IsNotNull(result.Class);
+        Assert.AreEqual(scheduledClass.Id, result.Class.Id);
+        Assert.IsTrue(result.Class.IsCancelled);
+        Assert.IsNotNull(result.Class.Room);
+        Assert.AreEqual(roomId, result.Class.Room.Id);
+        Assert.AreEqual("Card room", result.Class.Room.Name);
+
+        var missing = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Enrollment.GetCardAsync(9_999_999_999L));
+
+        Assert.IsNull(missing);
+    }
+
+    [TestMethod]
     public async Task EnrollmentRepository_GetForUpdateAsync_ReturnsEnrollment()
     {
         var user = await TestData.CreateUserAsync();
