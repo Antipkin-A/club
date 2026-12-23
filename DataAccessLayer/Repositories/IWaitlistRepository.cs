@@ -17,4 +17,6 @@ public interface IWaitlistRepository : IGenericRepository<WaitlistEntry>
         DateTime createdAt,
         long entryId,
         CancellationToken ct = default);
+
+    Task<WaitlistEntry?> GetForUpdateAsync(long id, CancellationToken ct = default);
 }

@@ -49,4 +49,13 @@ public class WaitlistRepository : GenericRepository<WaitlistEntry>, IWaitlistRep
 
         return earlier + 1;
     }
+
+    public async Task<WaitlistEntry?> GetForUpdateAsync(long id, CancellationToken ct = default)
+    {
+        var entries = await _dbSet
+            .FromSqlInterpolated($"SELECT * FROM waitlist_entries WHERE id = {id} FOR UPDATE")
+            .ToListAsync(ct);
+
+        return entries.FirstOrDefault();
+    }
 }
