@@ -76,6 +76,68 @@ public class RepositoryTests
     }
 
     [TestMethod]
+    public async Task AnalyticsRepository_GetLoadAsync_AggregatesAndFiltersByRoom()
+    {
+        var user = await TestData.CreateUserAsync();
+        var roomOne = await TestData.CreateRoomAsync("Analytics room one");
+        var roomTwo = await TestData.CreateRoomAsync("Analytics room two");
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60);
+        var startsAt = day.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc);
+
+        var firstClass = await TestData.CreateClassAsync(
+            roomId: roomOne,
+            startsAt: startsAt,
+            capacity: 5);
+        await TestData.CreateClassAsync(
+            roomId: roomOne,
+            startsAt: startsAt.AddHours(1),
+            capacity: 4);
+        await TestData.CreateClassAsync(
+            roomId: roomTwo,
+            startsAt: startsAt.AddHours(2),
+            capacity: 3);
+        await TestData.CreateClassAsync(
+            roomId: roomTwo,
+            startsAt: startsAt.AddHours(3),
+            capacity: 7,
+            isCancelled: true);
+
+        await TestData.CreateEnrollmentAsync(user.Id, firstClass.Id, seats: 2);
+        await TestData.CreateEnrollmentAsync(
+            user.Id,
+            firstClass.Id,
+            seats: 3,
+            status: EnrollmentStatuses.Cancelled);
+
+        var allRows = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Analytics.GetLoadAsync(day, day, null));
+
+        Assert.AreEqual(2, allRows.Count);
+        Assert.AreEqual(roomOne, allRows[0].RoomId);
+        Assert.AreEqual("Analytics room one", allRows[0].RoomName);
+        Assert.AreEqual(day, allRows[0].Date);
+        Assert.AreEqual(2, allRows[0].ClassesCount);
+        Assert.AreEqual(9, allRows[0].TotalCapacity);
+        Assert.AreEqual(2, allRows[0].BookedSeats);
+        Assert.AreEqual(roomTwo, allRows[1].RoomId);
+        Assert.AreEqual(1, allRows[1].ClassesCount);
+        Assert.AreEqual(3, allRows[1].TotalCapacity);
+        Assert.AreEqual(0, allRows[1].BookedSeats);
+
+        var roomRows = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Analytics.GetLoadAsync(day, day, roomOne));
+
+        Assert.AreEqual(1, roomRows.Count);
+        Assert.AreEqual(roomOne, roomRows[0].RoomId);
+        Assert.AreEqual(2, roomRows[0].ClassesCount);
+
+        var missingRoomRows = await TestApp.WithUnitOfWorkAsync(async unitOfWork =>
+            await unitOfWork.Analytics.GetLoadAsync(day, day, 9_999_999_999L));
+
+        Assert.AreEqual(0, missingRoomRows.Count);
+    }
+
+    [TestMethod]
     public async Task ClassRepository_GetSchedulePageAsync_FiltersCancelledAndAggregates()
     {
         var user = await TestData.CreateUserAsync();
