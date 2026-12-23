@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using WebApi.Contracts.Enrollments;
+using WebApi.Contracts.Waitlist;
 using WebApi.Errors;
 using WebApi.RateLimiting;
 using WebApi.Services;
@@ -16,10 +17,14 @@ namespace WebApi.Controllers;
 public class EnrollmentsController : BaseApiController
 {
     private readonly IEnrollmentService _enrollmentService;
+    private readonly IWaitlistService _waitlistService;
 
-    public EnrollmentsController(IEnrollmentService enrollmentService)
+    public EnrollmentsController(
+        IEnrollmentService enrollmentService,
+        IWaitlistService waitlistService)
     {
         _enrollmentService = enrollmentService;
+        _waitlistService = waitlistService;
     }
 
     [HttpPost]
@@ -101,6 +106,43 @@ public class EnrollmentsController : BaseApiController
         var response = await _enrollmentService.GetCardAsync(CurrentUserId, enrollmentId, ct);
 
         return Ok(response);
+    }
+
+    [HttpPost("waitlist")]
+    [ProducesResponseType(typeof(WaitlistCreatedResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> JoinWaitlist(
+        [FromBody] CreateWaitlistRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            throw DomainException.BadRequest("Idempotency-Key header is required.");
+        }
+
+        if (request is null)
+        {
+            throw DomainException.BadRequest("Request body is required.");
+        }
+
+        if (request.ClassId is null)
+        {
+            throw DomainException.BadRequest("classId is required.");
+        }
+
+        if (request.Seats is null || request.Seats < 1)
+        {
+            throw DomainException.BadRequest("seats must be at least 1.");
+        }
+
+        var response = await _waitlistService.JoinAsync(
+            CurrentUserId,
+            request.ClassId.Value,
+            request.Seats.Value,
+            idempotencyKey,
+            ct);
+
+        return StatusCode(StatusCodes.Status201Created, response);
     }
 
     [HttpPost("{id}/cancel")]
