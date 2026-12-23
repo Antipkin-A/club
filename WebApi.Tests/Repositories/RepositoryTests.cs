@@ -260,6 +260,72 @@ public class RepositoryTests
         Assert.AreEqual(firstId, second.Record.Id);
     }
 
+    [TestMethod]
+    public async Task WaitlistRepository_GetWaitingForUpdateAsync_ReturnsOnlyWaitingInOrder()
+    {
+        var firstUser = await TestData.CreateUserAsync();
+        var secondUser = await TestData.CreateUserAsync();
+        var cancelledUser = await TestData.CreateUserAsync();
+        var convertedUser = await TestData.CreateUserAsync();
+        var scheduledClass = await TestData.CreateClassAsync(capacity: 10);
+        var otherClass = await TestData.CreateClassAsync(capacity: 10);
+        var baseTime = DateTime.UtcNow.AddMinutes(-10);
+
+        await TestData.CreateWaitlistEntryAsync(
+            firstUser.Id,
+            scheduledClass.Id,
+            seats: 2,
+            createdAt: baseTime.AddMinutes(2));
+        await TestData.CreateWaitlistEntryAsync(
+            secondUser.Id,
+            scheduledClass.Id,
+            seats: 1,
+            createdAt: baseTime.AddMinutes(1));
+        await TestData.CreateWaitlistEntryAsync(
+            cancelledUser.Id,
+            scheduledClass.Id,
+            status: WaitlistStatuses.Cancelled);
+        await TestData.CreateWaitlistEntryAsync(
+            convertedUser.Id,
+            scheduledClass.Id,
+            status: WaitlistStatuses.Converted);
+        await TestData.CreateWaitlistEntryAsync(
+            firstUser.Id,
+            otherClass.Id);
+
+        var result = await TestApp.WithTransactionAsync(async unitOfWork =>
+            await unitOfWork.Waitlist.GetWaitingForUpdateAsync(scheduledClass.Id));
+
+        Assert.AreEqual(2, result.Count);
+        Assert.AreEqual(secondUser.Id, result[0].UserId);
+        Assert.AreEqual(firstUser.Id, result[1].UserId);
+        Assert.IsTrue(result.All(x => x.Status == WaitlistStatuses.Waiting));
+    }
+
+    [TestMethod]
+    public async Task PassRepository_GetByUsersForUpdateAsync_ReturnsRequestedPassesOrdered()
+    {
+        var firstUser = await TestData.CreateUserAsync(remainingVisits: 3);
+        var secondUser = await TestData.CreateUserAsync(remainingVisits: 4);
+        var thirdUser = await TestData.CreateUserAsync(remainingVisits: 5);
+
+        var result = await TestApp.WithTransactionAsync(async unitOfWork =>
+            await unitOfWork.Pass.GetByUsersForUpdateAsync(
+                new[] { thirdUser.Id, firstUser.Id, firstUser.Id }));
+
+        Assert.AreEqual(2, result.Count);
+        Assert.AreEqual(firstUser.Id, result[0].UserId);
+        Assert.AreEqual(thirdUser.Id, result[1].UserId);
+        Assert.AreEqual(3, result[0].RemainingVisits);
+        Assert.AreEqual(5, result[1].RemainingVisits);
+        Assert.IsFalse(result.Any(x => x.UserId == secondUser.Id));
+
+        var empty = await TestApp.WithTransactionAsync(async unitOfWork =>
+            await unitOfWork.Pass.GetByUsersForUpdateAsync(Array.Empty<long>()));
+
+        Assert.AreEqual(0, empty.Count);
+    }
+
     private static DateTime TruncateUtcNow()
     {
         var value = DateTime.UtcNow;

@@ -78,7 +78,7 @@ public static class TestData
             {
                 RoomId = resolvedRoomId,
                 Title = title ?? $"Test class {Guid.NewGuid():N}",
-                StartsAt = startsAt ?? UtcNow().AddHours(2),
+                StartsAt = startsAt ?? UtcNow().AddHours(3),
                 DurationMinutes = durationMinutes,
                 Capacity = capacity,
                 IsCancelled = isCancelled
@@ -102,7 +102,8 @@ public static class TestData
         long classId,
         int seats = 1,
         string status = EnrollmentStatuses.Active,
-        DateTime? createdAt = null)
+        DateTime? createdAt = null,
+        int refundedSeats = 0)
     {
         return await TestApp.WithDbAsync(async dbContext =>
         {
@@ -115,7 +116,8 @@ public static class TestData
                 Seats = seats,
                 Status = status,
                 CreatedAt = createdAt ?? now,
-                CancelledAt = status == EnrollmentStatuses.Cancelled ? now : null
+                CancelledAt = status == EnrollmentStatuses.Cancelled ? now : null,
+                RefundedSeats = refundedSeats
             };
 
             await dbContext.Enrollments.AddAsync(enrollment);
@@ -123,6 +125,50 @@ public static class TestData
 
             return enrollment;
         });
+    }
+
+    public static async Task<WaitlistEntry> CreateWaitlistEntryAsync(
+        long userId,
+        long classId,
+        int seats = 1,
+        string status = WaitlistStatuses.Waiting,
+        DateTime? createdAt = null,
+        DateTime? cancelledAt = null)
+    {
+        return await TestApp.WithDbAsync(async dbContext =>
+        {
+            var now = UtcNow();
+
+            var entry = new WaitlistEntry
+            {
+                UserId = userId,
+                ClassId = classId,
+                Seats = seats,
+                Status = status,
+                CreatedAt = createdAt ?? now,
+                CancelledAt = status == WaitlistStatuses.Cancelled ? cancelledAt ?? now : cancelledAt
+            };
+
+            await dbContext.WaitlistEntries.AddAsync(entry);
+            await dbContext.SaveChangesAsync();
+
+            return entry;
+        });
+    }
+
+    public static async Task<WaitlistEntry?> FindWaitlistEntryAsync(long id)
+    {
+        return await TestApp.WithDbAsync(async dbContext =>
+            await dbContext.WaitlistEntries.FindAsync(id));
+    }
+
+    public static async Task<List<Enrollment>> GetUserClassEnrollmentsAsync(long userId, long classId)
+    {
+        return await TestApp.WithDbAsync(async dbContext =>
+            await dbContext.Enrollments
+                .Where(x => x.UserId == userId && x.ClassId == classId)
+                .OrderBy(x => x.Id)
+                .ToListAsync());
     }
 
     public static async Task UpdatePassAsync(long passId, int remainingVisits, DateOnly validUntil)

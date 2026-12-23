@@ -52,6 +52,15 @@ public static class TestHttp
         return await client.SendAsync(request);
     }
 
+    public static async Task<HttpResponseMessage> PostCancelAsync(
+        HttpClient client,
+        string enrollmentId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/enrollments/{enrollmentId}/cancel");
+
+        return await client.SendAsync(request);
+    }
+
     public static StringContent JsonContent(object? body)
     {
         return new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
