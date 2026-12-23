@@ -39,20 +39,26 @@ public class ClassRepository : GenericRepository<Class>, IClassRepository
         CancellationToken ct = default)
     {
         var query = _dbSet
-            .AsNoTracking()
-            .Where(x => x.StartsAt >= from && x.StartsAt < to);
+            .AsNoTracking();
 
-        if (roomId.HasValue)
-        {
-            query = query.Where(x => x.RoomId == roomId.Value);
-        }
-
-        if (cursorStartsAt.HasValue && cursorClassId.HasValue)
+        if (cursorStartsAt.HasValue
+            && cursorClassId.HasValue
+            && cursorStartsAt.Value >= from)
         {
             var cursorTime = cursorStartsAt.Value;
             var cursorId = cursorClassId.Value;
 
-            query = query.Where(x => x.StartsAt > cursorTime || (x.StartsAt == cursorTime && x.Id > cursorId));
+            query = query.Where(x => x.StartsAt < to
+                && (x.StartsAt > cursorTime || (x.StartsAt == cursorTime && x.Id > cursorId)));
+        }
+        else
+        {
+            query = query.Where(x => x.StartsAt >= from && x.StartsAt < to);
+        }
+
+        if (roomId.HasValue)
+        {
+            query = query.Where(x => x.RoomId == roomId.Value);
         }
 
         return await query
