@@ -61,6 +61,27 @@ public static class TestHttp
         return await client.SendAsync(request);
     }
 
+    public static async Task<HttpResponseMessage> GetAnalyticsLoadAsync(
+        HttpClient client,
+        string? from = null,
+        string? to = null,
+        string? roomId = null)
+    {
+        var parts = new List<string>();
+
+        AddQueryPart(parts, "from", from);
+        AddQueryPart(parts, "to", to);
+        AddQueryPart(parts, "roomId", roomId);
+
+        var url = parts.Count == 0
+            ? "/analytics/load"
+            : $"/analytics/load?{string.Join("&", parts)}";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+
+        return await client.SendAsync(request);
+    }
+
     public static async Task<HttpResponseMessage> GetScheduleAsync(
         HttpClient client,
         string? from = null,
